@@ -342,6 +342,23 @@ function aacConfig(f,track){
   const dcd=(esd.descs||[]).find(d=>d.tag===4);const dsi=dcd&&(dcd.descs||[]).find(d=>d.tag===5);
   return dsi&&dsi.data?new Uint8Array(dsi.data):null;
 }
+/* clips can say "start playing at X" per track (AAC warm-up, reordered frames); returns X in µs */
+function editOffset(t,movieScale){let gap=0;for(const e of t.edits||[]){if(e.media_time<0)gap+=e.segment_duration/movieScale;else return Math.round((e.media_time/t.timescale-gap)*US)}return Math.round(-gap*US)}
+/* write that same marker into the exported audio track, so sound lands exactly on the picture. skip = µs of audio to pass over (negative: wait), len = µs to play */
+function markAudio(buf,skip,len){
+  const d=new DataView(buf),kids=(a,b)=>{const o=[];while(a<b-7){let n=d.getUint32(a),t=String.fromCharCode(d.getUint8(a+4),d.getUint8(a+5),d.getUint8(a+6),d.getUint8(a+7));if(n===1)n=Number(d.getBigUint64(a+8));if(!n)n=b-a;o.push({t,a,n,e:a+n});a+=n}return o};
+  const sub=(b,t)=>kids(b.a+8,b.e).find(x=>x.t===t),top=kids(0,buf.byteLength),moov=top.find(x=>x.t==='moov'),mdat=top.find(x=>x.t==='mdat'),mvhd=sub(moov,'mvhd'),traks=kids(moov.a+8,moov.e).filter(x=>x.t==='trak');
+  const long=b=>d.getUint8(b.a+8)===1,mts=d.getUint32(mvhd.a+(long(mvhd)?28:20));
+  const trak=traks.find(k=>{const h=sub(sub(k,'mdia'),'hdlr');return d.getUint32(h.a+16)===0x736f756e});if(!trak)return buf;
+  const mdhd=sub(sub(trak,'mdia'),'mdhd'),ats=d.getUint32(mdhd.a+(long(mdhd)?28:20)),ms=x=>Math.round(x/US*mts),rows=[];
+  if(skip<0)rows.push([ms(-skip),-1]);rows.push([ms(len),Math.max(0,Math.round(skip/US*ats))]);
+  const n=8+16+rows.length*12,add=new DataView(new ArrayBuffer(n));add.setUint32(0,n);add.setUint32(4,0x65647473);add.setUint32(8,n-8);add.setUint32(12,0x656c7374);add.setUint32(20,rows.length);
+  rows.forEach((q,i)=>{add.setUint32(24+i*12,q[0]);add.setInt32(28+i*12,q[1]);add.setUint32(32+i*12,0x10000)});
+  if(mdat.a>moov.a)for(const k of traks){const st=sub(sub(sub(k,'mdia'),'minf'),'stbl');for(const b of kids(st.a+8,st.e))if(b.t==='stco'||b.t==='co64')for(let i=0,c=d.getUint32(b.a+12);i<c;i++)b.t==='stco'?d.setUint32(b.a+16+i*4,d.getUint32(b.a+16+i*4)+n):d.setBigUint64(b.a+16+i*8,d.getBigUint64(b.a+16+i*8)+BigInt(n))}
+  const put=(b,o0,o1,v)=>long(b)?d.setBigUint64(b.a+o1,BigInt(v)):d.setUint32(b.a+o0,v),get=(b,o0,o1)=>long(b)?Number(d.getBigUint64(b.a+o1)):d.getUint32(b.a+o0);
+  const tk=sub(trak,'tkhd');put(tk,28,36,rows.reduce((q,x)=>q+x[0],0));put(mvhd,24,32,Math.max(...traks.map(k=>get(sub(k,'tkhd'),28,36))));
+  d.setUint32(trak.a,trak.n+n);d.setUint32(moov.a,moov.n+n);
+  const out=new Uint8Array(buf.byteLength+n);out.set(new Uint8Array(buf,0,tk.e));out.set(new Uint8Array(add.buffer),tk.e);out.set(new Uint8Array(buf,tk.e),tk.e+n);return out.buffer}
 function trackRotation(t){
   const m=t.matrix;if(!m)return 0;
   const r=Math.round(Math.atan2(m[1],m[0])*180/Math.PI);return((r%360)+360)%360;
@@ -376,7 +393,7 @@ async function exportFast(){
   const dcfg={codec:vt.codec,codedWidth:vt.video.width,codedHeight:vt.video.height,description:codecDescription(f,vt)};
   const ds=await VideoDecoder.isConfigSupported(dcfg).catch(()=>({supported:false}));
   if(!ds.supported)throw new Fallback('decoder unsupported: '+vt.codec);
-  const vs=samples[vt.id];const tus=(v,ts)=>Math.round(v*US/ts);
+  const vs=samples[vt.id];const tus=(v,ts)=>Math.round(v*US/ts);const vOff=editOffset(vt,info.timescale),aOff=at?editOffset(at,info.timescale):0;let aFirst=null,aEnd=0;
   const durS=vt.duration/vt.timescale||video.duration;
   const fps=Math.min(60,Math.max(1,Math.round(vs.length/durS)||30));
   const ecfg=await pickEncoder(fps);
@@ -390,8 +407,10 @@ async function exportFast(){
   if(aac){
     let first=true;
     for(const s of samples[at.id]){
-      const t=tus(s.cts,s.timescale);if(t<startUs||t>=endUs)continue;
-      muxer.addAudioChunkRaw(new Uint8Array(s.data),'key',t-startUs,tus(s.duration,s.timescale),
+      /* keep all the warm-up at the very start, or three packets of it when trimmed */
+      const t=tus(s.cts,s.timescale)-aOff,du=tus(s.duration,s.timescale);if((startUs>0&&t<startUs-3*du)||t>=endUs)continue;
+      if(first)aFirst=t;aEnd=t+du;
+      muxer.addAudioChunkRaw(new Uint8Array(s.data),'key',t-aFirst,tus(s.duration,s.timescale),
         first?{decoderConfig:{codec:aac.codec,numberOfChannels:aac.ch,sampleRate:aac.sr,description:aac.cfg}}:undefined);
       first=false;
     }
@@ -402,7 +421,7 @@ async function exportFast(){
   encoder.configure(ecfg);
   const decoder=new VideoDecoder({error:e=>err=e,output:frame=>{
     const t=frame.timestamp;
-    if(t<startUs-1000||t>endUs){frame.close();return}
+    if(t<startUs-1000||t>=endUs-1000){frame.close();return}
     drawScene({img:frame,w:frame.displayWidth,h:frame.displayHeight,rot});frame.close();
     const out=new VideoFrame(cv,{timestamp:Math.max(0,t-startUs),duration:Math.round(US/fps)});
     encoder.encode(out,{keyFrame:n%kf===0});out.close();n++;
@@ -411,19 +430,20 @@ async function exportFast(){
   }});
   decoder.configure(dcfg);
 
-  let i0=0;for(let i=0;i<vs.length;i++){if(vs[i].is_sync&&tus(vs[i].cts,vs[i].timescale)<=startUs)i0=i;if(tus(vs[i].dts,vs[i].timescale)>startUs)break}
+  let i0=0;for(let i=0;i<vs.length;i++){if(vs[i].is_sync&&tus(vs[i].cts,vs[i].timescale)-vOff<=startUs)i0=i;if(tus(vs[i].dts,vs[i].timescale)-vOff>startUs)break}
   for(let i=i0;i<vs.length;i++){
-    const s=vs[i];if(tus(s.dts,s.timescale)>endUs+500000)break;
+    const s=vs[i];if(tus(s.dts,s.timescale)-vOff>endUs+500000)break;
     while(decoder.decodeQueueSize>8||encoder.encodeQueueSize>8){if(err)throw err;await sleep(1)}
     if(err)throw err;
-    decoder.decode(new EncodedVideoChunk({type:s.is_sync?'key':'delta',timestamp:tus(s.cts,s.timescale),duration:tus(s.duration,s.timescale),data:s.data}));
+    decoder.decode(new EncodedVideoChunk({type:s.is_sync?'key':'delta',timestamp:tus(s.cts,s.timescale)-vOff,duration:tus(s.duration,s.timescale),data:s.data}));
   }
   await decoder.flush();await encoder.flush();
   if(err)throw err;
   if(!n)throw new Fallback('no frames rendered');
   decoder.close();encoder.close();
   muxer.finalize();
-  return new Blob([muxer.target.buffer],{type:'video/mp4'});
+  const done=aFirst===null?muxer.target.buffer:markAudio(muxer.target.buffer,startUs-aFirst,Math.min(endUs,aEnd)-Math.max(startUs,aFirst));
+  return new Blob([done],{type:'video/mp4'});
 }
 
 function pickMime(){
