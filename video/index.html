@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stake Video Reel Maker</title>
+<meta name="claude:search" content="Reel maker for the @Stake tweet-style video format. Drop any clip or downloaded reel, it crops automatically to just the video, you type a caption in Britti Sans, and it exports a 1080 by 1920 MP4 on black with the Stake header on top. Includes manual crop, trim, text size and iOS emojis.">
+<style>
+@font-face{font-family:HostG;src:url(host-grotesk.woff2) format('woff2');font-weight:300 800}
+:root{color-scheme:dark;--bg:#0c141b;--panel:#14202a;--line:#2a3a47;--ink:#f2f6f9;--mute:#9db0bf;--acc:#1475e1;--on:#fff}
+:root[data-theme=light]{color-scheme:light;--bg:#eef1f3;--panel:#fff;--line:#d3dbe1;--ink:#0c141b;--mute:#52636f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 HostG,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:24px;line-height:1.1;margin:0;font-weight:700}h2{font-size:17px;margin:0 0 10px;font-weight:650}
+button,.file{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:600 15px HostG,system-ui,sans-serif;cursor:pointer;position:relative}
+button:hover,.file:hover{border-color:var(--mute)}button:disabled{opacity:.5;cursor:default}
+button.on,.primary{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+:focus-visible,.file:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+.note{font-size:14px;color:var(--mute);margin:8px 0 0}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:18px max(3vw,16px) 8px;max-width:1100px;margin:auto}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,430px);gap:28px;padding:8px max(3vw,16px) 40px;max-width:1100px;margin:auto;align-items:start}
+.stage{position:sticky;top:12px;display:grid;gap:10px;justify-items:center}
+.view{position:relative;display:grid;justify-items:center;width:100%}
+.view canvas{display:block;max-width:100%;border-radius:12px;background:#000;touch-action:none}
+#c{height:min(80vh,760px);width:auto;cursor:grab}#c.empty{cursor:pointer}
+#k{cursor:crosshair}
+.over .view canvas{outline:3px solid var(--acc);outline-offset:3px}
+.transport{display:flex;gap:10px;align-items:center;width:100%;max-width:440px}
+.transport input{flex:1}.time{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{accent-color:var(--acc);height:32px;width:100%}
+#cropbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+</style>
+<header><h1>Stake video reel maker</h1></header>
+<main>
+  <div class="stage" id="stage">
+    <div class="view">
+      <canvas id="c" class="empty" width="1080" height="1920" aria-label="Reel preview"></canvas>
+      <canvas id="k" hidden tabindex="0" aria-label="Crop editor. Drag the corners or edges."></canvas>
+    </div>
+    <div class="transport">
+      <button id="play" type="button">Play</button>
+      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+      <span class="time" id="time">0:00 / 0:00</span>
+    </div>
+    <div id="cropbar" hidden>
+      <button type="button" data-r="0" class="on">Free</button><button type="button" data-r="1">1:1</button><button type="button" data-r="0.8">4:5</button><button type="button" data-r="1.7778">16:9</button>
+      <button type="button" id="autocrop">Auto crop</button><button type="button" id="fullcrop">Whole frame</button><button type="button" id="donecrop" class="primary">Done</button>
+    </div>
+  </div>
+<style>
+.panel{display:grid;gap:14px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+textarea,input[type=number]{width:100%;font:17px/1.4 Britti,HostG,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:11px 12px}
+textarea{min-height:112px;resize:vertical;display:block}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.sl{display:grid;grid-template-columns:84px minmax(0,1fr) 52px;align-items:center;gap:10px;font-size:14px;color:var(--mute);margin-top:6px}
+.sl output{text-align:right;font-variant-numeric:tabular-nums}
+label.f{font-size:14px;color:var(--mute);display:grid;gap:4px}
+.check{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}.check input{width:20px;height:20px;accent-color:var(--acc)}
+summary{cursor:pointer;font-weight:650;font-size:17px;min-height:28px}details>*:nth-child(2){margin-top:12px}
+#export,#save{width:100%;min-height:52px;font-size:17px}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--acc)}
+#result video{width:100%;max-height:340px;border-radius:9px;background:#000;margin:12px 0 8px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}.stage{position:static}#c{height:auto;width:min(100%,340px)}}
+</style>
+  <div class="panel">
+    <section>
+      <h2>Video</h2>
+      <div class="two">
+        <label class="file primary"><span id="vlabel">Choose video</span><input id="vfile" type="file" accept="video/*" aria-label="Choose video"></label>
+        <button type="button" id="editcrop" disabled>Adjust crop</button>
+      </div>
+      <p class="note" id="vstat" role="status">Or drop a clip anywhere on the page. It crops to just the video part.</p>
+    </section>
+    <section>
+      <h2><label for="cap">Caption</label></h2>
+      <textarea id="cap" placeholder="Type your caption"></textarea>
+      <div class="sl"><label for="tsz">Text size</label><input id="tsz" type="range" min="36" max="96" value="70"><output id="tszO">Auto</output></div>
+      <button type="button" id="tauto" hidden>Back to auto size</button>
+      <div id="fontbox"><p class="note" id="fstat">Checking for Britti Sans…</p>
+        <label class="file" id="fbtn" style="margin-top:8px" hidden><span>Add Britti Sans file</span><input id="ffile" type="file" accept=".otf,.ttf,.woff,.woff2" aria-label="Add Britti Sans font file"></label></div>
+    </section>
+    <section>
+      <details><summary>Trim, size and position</summary>
+        <div class="two">
+          <label class="f">Start (sec)<input id="tin" type="number" min="0" step="0.1" value="0"></label>
+          <label class="f">End (sec)<input id="tout" type="number" min="0" step="0.1" placeholder="end"></label>
+        </div>
+        <div class="two" style="margin-top:8px"><button type="button" id="setin">Start here</button><button type="button" id="setout">End here</button></div>
+        <label class="check"><input type="checkbox" id="sound" checked> Keep the sound</label>
+        <div class="sl"><label for="vsz">Video width</label><input id="vsz" type="range" min="50" max="100" value="84"><output id="vszO">84%</output></div>
+        <div class="sl"><label for="pos">Up / down</label><input id="pos" type="range" min="-400" max="400" value="0"><output id="posO">0</output></div>
+        <button type="button" id="reset">Reset layout</button>
+      </details>
+    </section>
+    <section>
+      <button class="primary" id="export" type="button" disabled>Export video</button>
+      <div class="bar" id="bar" hidden><i></i></div>
+      <p class="note" id="status" role="status">1080 × 1920 MP4. Keep this tab open while it exports.</p>
+      <div id="result" hidden><video id="out" controls playsinline></video><button id="save" type="button">Save again</button></div>
+    </section>
+  </div>
+</main>
+<video id="v" playsinline loop hidden></video>
+<script src="mp4box.min.js"></script>
+<script src="mp4-muxer.js"></script>
+<script>
+{
+const W=1080,H=1920,US=1e6,$=id=>document.getElementById(id);
+const cv=$('c'),ctx=cv.getContext('2d'),kv=$('k'),kx=kv.getContext('2d'),video=$('v');
+/* crop is in fractions of the source frame, so it survives any resolution */
+const S={crop:{x:0,y:0,w:1,h:1},size:0,vw:84,pos:0,sound:true,ratio:0};
+let hasVideo=false,currentFile=null,exporting=false,fastRender=false,cropping=false,audio=null,lastBlob=null,lastExt='mp4',downloads=null,job=0;
+const img=s=>{const i=new Image();i.src=s;return i},ready=i=>i.complete&&i.naturalWidth>0;
+const headImg=img('stake-header.png'),sheet=img('emoji-apple-64.webp');
+let EMAP=null;fetch('emoji-map.json').then(r=>r.json()).then(m=>EMAP=m).catch(()=>{});
+const status=t=>$('status').textContent=t,vstat=t=>$('vstat').textContent=t,sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- Britti Sans: installed copy first, then a file added once and remembered ---------- */
+const FAM='Britti, HostG, "Helvetica Neue", Arial, sans-serif';
+document.fonts.load('400 40px HostG');
+const idb=fn=>new Promise((res,rej)=>{const o=indexedDB.open('stakeReel',1);o.onupgradeneeded=()=>o.result.createObjectStore('f');o.onerror=()=>rej(o.error);
+  o.onsuccess=()=>{const q=fn(o.result.transaction('f','readwrite').objectStore('f'));q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}});
+let cur=null;
+async function useFont(src){const f=new FontFace('Britti',src);await f.load();if(cur)document.fonts.delete(cur);document.fonts.add(cur=f)}
+function fontUI(ok,t){$('fstat').textContent=t;$('fbtn').hidden=ok}
+(async()=>{
+  const names=['Britti Sans','Britti Sans Regular','BrittiSans-Regular','Britti Sans Variable','BrittiSansVariable-Regular'];
+  try{const b=await idb(s=>s.get('britti'));if(b){await useFont(b);return fontUI(true,'Font: Britti Sans, from your file')}}catch(e){}
+  try{await useFont(names.map(n=>`local("${n}")`).join(','));return fontUI(true,'Font: Britti Sans, from this computer')}catch(e){}
+  fontUI(false,'Britti Sans isn’t on this device, so a similar font is showing. Add the Regular font file once and this browser remembers it.');
+})();
+$('ffile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const b=await f.arrayBuffer();await useFont(b.slice(0));let kept=true;try{await idb(s=>s.put(b,'britti'))}catch(x){kept=false}
+    fontUI(true,'Font: '+f.name+(kept?'':' (this browser won’t remember it)'))}catch(x){fontUI(false,'That file didn’t load as a font. Use the .otf or .ttf.')}};
+
+/* ---------- caption with iOS emoji ---------- */
+const segr=window.Intl&&Intl.Segmenter?new Intl.Segmenter('en',{granularity:'grapheme'}):null,EMO=/\p{Emoji_Presentation}|\ufe0f|\u20e3|\p{Extended_Pictographic}/u;
+function tokens(str){const out=[];
+  for(const g of segr?[...segr.segment(str)].map(x=>x.segment):Array.from(str)){let e=null;
+    if(EMAP&&ready(sheet)&&EMO.test(g)){const k=Array.from(g).map(c=>c.codePointAt(0).toString(16).padStart(4,'0')).filter(h=>h!=='fe0f').join('-');e=EMAP[k]||EMAP[k.split('-')[0]]||null}
+    const l=out[out.length-1];if(e)out.push({e});else if(l&&l.t!=null)l.t+=g;else out.push({t:g})}
+  return out}
+const width=(s,z)=>tokens(s).reduce((w,k)=>w+(k.e?z*1.12:ctx.measureText(k.t).width),0);
+function wrap(text,max,z){const lines=[];
+  for(const p of text.split('\n')){let l='';for(let w of p.split(/\s+/).filter(Boolean)){
+      if(width(w,z)>max){if(l){lines.push(l);l=''}let c='';for(const g of segr?[...segr.segment(w)].map(x=>x.segment):Array.from(w)){if(c&&width(c+g,z)>max){lines.push(c);c=g}else c+=g}w=c}
+      const t=l?l+' '+w:w;if(l&&width(t,z)>max){lines.push(l);l=w}else l=t}lines.push(l)}
+  return lines}
+function drawLine(s,x,base,z){
+  /* start on the ink of the first letter, not its built-in side gap */
+  const f=tokens(s)[0];if(f&&f.t)x+=ctx.measureText(f.t).actualBoundingBoxLeft;else x-=z*.04;
+  for(const k of tokens(s)){if(k.e){const d=z*1.02;ctx.drawImage(sheet,k.e[0]*66+1,k.e[1]*66+1,64,64,x+z*.04,base-z*.84,d,d);x+=z*1.12}else{ctx.fillText(k.t,x,base);x+=ctx.measureText(k.t).width}}}
+
+/* curly quotes like the reels; the trial font has no straight quotes or ellipsis */
+const tidy=t=>t.replace(/(^|[\s(\[\u2014-])"/g,'$1“').replace(/"/g,'”').replace(/(^|[\s(\[\u201c])'(?!\d)/g,'$1‘').replace(/'/g,'’').replace(/…/g,'...');
+
+/* ---------- layout, measured off the existing reels ---------- */
+const HW=325,HH=132,MAXH=1480;
+/* logo, caption and video share one left edge, and the caption wraps at the video's right edge */
+function layout(ar,text){
+  const full=W*S.vw/100,cap=MAXH+(S.size?120:0);
+  const at=z=>{ctx.font=`400 ${z}px ${FAM}`;let vw=full,lines,th;
+    /* a tall clip gets narrower to fit, which can wrap the caption again, so settle both */
+    for(let i=0;i<8;i++){lines=text?wrap(text,vw,z):[];th=lines.length?z*(.9+.7+.76)+(lines.length-1)*z*1.175:44;
+      const n=Math.min(vw,Math.max(360,(cap-HH-th)*ar));if(n>vw-1)break;vw=n}
+    return{z,lines,th,vw}};
+  let t=at(S.size||50);if(!S.size){const small=t;for(let z=70;z>50;z-=2){const q=at(z);if(q.lines.length<=4&&q.vw>=small.vw*.95){t=q;break}}}
+  const vw=Math.round(t.vw),vh=Math.round(vw/ar),top=Math.round((H-(HH+t.th+vh))/2+S.pos);
+  return{...t,top,vx:Math.round((W-vw)/2),vy:Math.round(top+HH+t.th),vw,vh}}
+let L=null;
+function drawScene(src){
+  const typed=tidy($('cap').value.trim()),text=typed||(exporting?'':'Your caption goes here'),c=S.crop;
+  const dw=src?(src.rot%180?src.h:src.w):16,dh=src?(src.rot%180?src.w:src.h):9;
+  L=layout(src?(c.w*dw)/(c.h*dh):1.35,text);
+  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);ctx.imageSmoothingQuality='high';
+  if(ready(headImg))ctx.drawImage(headImg,L.vx,L.top,HW,HH);
+  ctx.font=`400 ${L.z}px ${FAM}`;ctx.textAlign='left';ctx.fillStyle=typed?'#fff':'#6d7680';
+  L.lines.forEach((s,i)=>drawLine(s,L.vx,L.top+HH+L.z*1.6+i*L.z*1.175,L.z));
+  if(!src){ctx.fillStyle='#14202a';ctx.fillRect(L.vx,L.vy,L.vw,L.vh);ctx.strokeStyle='#4b6275';ctx.lineWidth=4;ctx.setLineDash([22,16]);ctx.strokeRect(L.vx+2,L.vy+2,L.vw-4,L.vh-4);ctx.setLineDash([]);
+    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='600 54px HostG, sans-serif';ctx.fillText('Drop a video here',W/2,L.vy+L.vh/2+4);ctx.fillStyle='#9db0bf';ctx.font='400 38px HostG, sans-serif';ctx.fillText('or tap to choose',W/2,L.vy+L.vh/2+64);return}
+  const kx=L.vw/(c.w*dw),ky=L.vh/(c.h*dh);
+  ctx.save();ctx.beginPath();ctx.rect(L.vx,L.vy,L.vw,L.vh);ctx.clip();ctx.translate(L.vx-c.x*dw*kx,L.vy-c.y*dh*ky);ctx.scale(kx,ky);ctx.translate(dw/2,dh/2);ctx.rotate(src.rot*Math.PI/180);
+  ctx.drawImage(src.img,-src.w/2,-src.h/2,src.w,src.h);ctx.restore()}
+const previewSrc=()=>hasVideo&&video.readyState>=2?{img:video,w:video.videoWidth,h:video.videoHeight,rot:0}:null;
+
+/* ---------- auto crop: compare frames, keep the block that moves ---------- */
+async function detect(file,mine){
+  const p=document.createElement('video');p.muted=true;p.playsInline=true;p.preload='auto';const url=URL.createObjectURL(file);p.src=url;
+  const wait=ev=>new Promise(r=>{const t=setTimeout(()=>r(false),4000);p.addEventListener(ev,()=>{clearTimeout(t);r(true)},{once:true})});
+  try{
+    if(!p.readyState&&!await wait('loadeddata'))return null;
+    const k=Math.min(1,1280/Math.max(p.videoWidth,p.videoHeight)),w=Math.round(p.videoWidth*k),h=Math.round(p.videoHeight*k),n=w*h;
+    const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});
+    const lo=new Uint8Array(n).fill(255),hi=new Uint8Array(n),fill=new Uint8Array(n);let bg=null;const N=12;
+    for(let f=0;f<N;f++){
+      if(mine!==job)return null;
+      p.currentTime=p.duration*(f+.5)/N;if(!await wait('seeked'))continue;
+      x.drawImage(p,0,0,w,h);const d=x.getImageData(0,0,w,h).data;if(!bg)bg=border(d,w,h);
+      for(let i=0,j=0;i<n;i++,j+=4){const r=d[j],g=d[j+1],b=d[j+2],v=(r+g+b)/3;if(v<lo[i])lo[i]=v;if(v>hi[i])hi[i]=v;
+        if(bg&&(Math.abs(r-bg[0])>20||Math.abs(g-bg[1])>20||Math.abs(b-bg[2])>20))fill[i]=1}}
+    if(!bg)return null;
+    return findBox(lo,hi,fill,w,h)
+  }finally{p.removeAttribute('src');p.load();URL.revokeObjectURL(url)}}
+/* the plain colour round the video, read from whichever frame edge is one flat colour */
+function border(d,w,h){
+  const lines=[i=>[i,1],i=>[i,h-2]].map(f=>[w,f]).concat([i=>[1,i],i=>[w-2,i]].map(f=>[h,f]));
+  for(const[len,f]of lines){const px=[];for(let i=0;i<len;i+=2){const[a,b]=f(i),j=(b*w+a)*4;px.push([d[j],d[j+1],d[j+2]])}
+    const m=[0,1,2].map(q=>px.map(z=>z[q]).sort((a,b)=>a-b)[px.length>>1]);
+    if(px.filter(z=>z.every((v,q)=>Math.abs(v-m[q])<14)).length>px.length*.95)return m}
+  return null}
+function findBox(lo,hi,fill,w,h){
+  const mov=i=>hi[i]-lo[i]>22?1:0,still=i=>fill[i];
+  const rows=(t,a,b)=>{const o=new Float32Array(h);for(let y=0;y<h;y++){let s=0;for(let x=a;x<=b;x++)s+=t(y*w+x);o[y]=s/(b-a+1)}return o};
+  const cols=(t,a,b)=>{const o=new Float32Array(w);for(let y=a;y<=b;y++)for(let x=0;x<w;x++)o[x]+=t(y*w+x);return o.map(v=>v/(b-a+1))};
+  const best=(p,min,gap)=>{let r=null,s=-1,e=-1,m=0;const end=()=>{if(s>=0&&(!r||m>r[2]))r=[s,e,m]};
+    for(let i=0;i<p.length;i++)if(p[i]>min){if(s<0||i-e>gap){end();s=i;m=0}e=i;m+=p[i]}end();return r};
+  const seed=(t,min)=>{const r=best(rows(t,0,w-1),min,h*.012);if(!r||r[1]-r[0]<h*.06)return null;const c=best(cols(t,r[0],r[1]),min,w*.12);return c&&c[1]-c[0]>w*.12?[c[0],r[0],c[1],r[1]]:null};
+  const box=seed(mov,.03)||seed(still,.4);if(!box)return null;let[a,t,b,u]=box;
+  for(let q=0;q<3;q++){const R=rows(still,a,b);while(t>0&&R[t-1]>.03)t--;while(u<h-1&&R[u+1]>.03)u++;
+    const C=cols(still,t,u);while(a>0&&C[a-1]>.03)a--;while(b<w-1&&C[b+1]>.03)b++}
+  /* drop the soft compressed pixel or two at each cut edge */
+  if(a>1)a+=2;if(t>1)t+=2;if(b<w-2)b-=2;if(u<h-2)u-=2;
+  return{x:a/w,y:t/h,w:(b-a+1)/w,h:(u-t+1)/h}}
+async function autoCrop(){
+  if(!currentFile)return;const mine=++job;vstat('Finding the video part…');$('autocrop').disabled=true;
+  let r=null;try{r=await detect(currentFile,mine)}catch(e){console.info(e)}
+  if(mine!==job)return;$('autocrop').disabled=false;
+  S.crop=r||{x:0,y:0,w:1,h:1};
+  vstat(!r?'No plain border found, so the whole frame is in. Use Adjust crop if you need to.':r.w*r.h>.985?'The clip has no border, so nothing was cropped.':'Cropped to the video. Use Adjust crop to change it.')}
+
+/* ---------- crop editor ---------- */
+let kd=null;
+function drawCrop(){const vw=video.videoWidth,vh=video.videoHeight;if(!vw)return;
+  const box=$('stage').clientWidth,mh=Math.min(innerHeight*.72,720),s=Math.min((box-4)/vw,mh/vh),cw=Math.round(vw*s),ch=Math.round(vh*s),d=Math.min(2,devicePixelRatio||1);
+  if(kv.width!==Math.round(cw*d)||kv.height!==Math.round(ch*d)){kv.width=Math.round(cw*d);kv.height=Math.round(ch*d);kv.style.width=cw+'px';kv.style.height=ch+'px'}
+  kx.setTransform(d,0,0,d,0,0);kx.drawImage(video,0,0,cw,ch);const c=S.crop,x=c.x*cw,y=c.y*ch,w=c.w*cw,h=c.h*ch;
+  kx.fillStyle='rgba(0,0,0,.6)';kx.beginPath();kx.rect(0,0,cw,ch);kx.rect(x,y,w,h);kx.fill('evenodd');
+  kx.strokeStyle='#fff';kx.lineWidth=2;kx.strokeRect(x,y,w,h);kx.fillStyle='#1475e1';
+  for(const[i,j]of[[0,0],[.5,0],[1,0],[0,.5],[1,.5],[0,1],[.5,1],[1,1]]){kx.beginPath();kx.arc(Math.max(7,Math.min(cw-7,x+w*i)),Math.max(7,Math.min(ch-7,y+h*j)),7,0,7);kx.fill();kx.stroke()}}
+function setCropping(on){cropping=on;kv.hidden=!on;cv.hidden=on;$('cropbar').hidden=!on;$('editcrop').textContent=on?'Done cropping':'Adjust crop'}
+const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+/* r is width/height of the finished crop; turn it into the source's fractions */
+const fr=()=>S.ratio*video.videoHeight/video.videoWidth;
+function applyRatio(){if(!S.ratio)return;const c=S.crop,q=fr(),cx=c.x+c.w/2,cy=c.y+c.h/2;let w=c.w,h=w/q;if(h>c.h){h=c.h;w=h*q}S.crop={x:cx-w/2,y:cy-h/2,w,h}}
+kv.addEventListener('pointerdown',e=>{if(exporting)return;const r=kv.getBoundingClientRect(),px=(e.clientX-r.left)/r.width,py=(e.clientY-r.top)/r.height,c=S.crop,tx=Math.min(22/r.width,c.w/3),ty=Math.min(22/r.height,c.h/3);
+  let hx=Math.abs(px-c.x)<tx?-1:Math.abs(px-c.x-c.w)<tx?1:0,hy=Math.abs(py-c.y)<ty?-1:Math.abs(py-c.y-c.h)<ty?1:0;
+  const inX=px>c.x-tx&&px<c.x+c.w+tx,inY=py>c.y-ty&&py<c.y+c.h+ty;
+  if(!inX||!inY){hx=hy=2} /* outside: draw a new box */
+  kd={px,py,hx,hy,c:{...c}};kv.setPointerCapture(e.pointerId)});
+kv.addEventListener('pointermove',e=>{if(!kd)return;const r=kv.getBoundingClientRect(),px=cl((e.clientX-r.left)/r.width,0,1),py=cl((e.clientY-r.top)/r.height,0,1),dx=px-kd.px,dy=py-kd.py,o=kd.c,M=.04;
+  if(!kd.hx&&!kd.hy){S.crop={...o,x:cl(o.x+dx,0,1-o.w),y:cl(o.y+dy,0,1-o.h)};return}
+  let x1=o.x,y1=o.y,x2=o.x+o.w,y2=o.y+o.h;
+  if(kd.hx===2){if(Math.abs(dx)<.02||Math.abs(dy)<.02)return;x1=Math.min(kd.px,px);x2=Math.max(kd.px,px,x1+M);y1=Math.min(kd.py,py);y2=Math.max(kd.py,py,y1+M)}
+  else{if(kd.hx<0)x1=cl(x1+dx,0,x2-M);if(kd.hx>0)x2=cl(x2+dx,x1+M,1);if(kd.hy<0)y1=cl(y1+dy,0,y2-M);if(kd.hy>0)y2=cl(y2+dy,y1+M,1)}
+  if(S.ratio){const q=fr();let w=x2-x1,h=y2-y1;if(kd.hx===0)w=h*q;else if(kd.hy===0)h=w/q;else if(w/q>h)w=h*q;else h=w/q;
+    const ax=kd.hx<0?x2:x1,ay=kd.hy<0?y2:y1,k=Math.min(1,(kd.hx<0?ax:1-ax)/w,(kd.hy<0?ay:1-ay)/h);w*=k;h*=k;x1=kd.hx<0?ax-w:ax;y1=kd.hy<0?ay-h:ay;x2=x1+w;y2=y1+h}
+  S.crop={x:x1,y:y1,w:Math.min(x2,1)-x1,h:Math.min(y2,1)-y1}});
+['pointerup','pointercancel'].forEach(n=>kv.addEventListener(n,()=>{if(kd)vstat('Custom crop set.');kd=null}));
+kv.addEventListener('keydown',e=>{const m={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!m)return;e.preventDefault();const c=S.crop;c.x=cl(c.x+m[0]/video.videoWidth,0,1-c.w);c.y=cl(c.y+m[1]/video.videoHeight,0,1-c.h)});
+function ratio(r){S.ratio=r;document.querySelectorAll('[data-r]').forEach(b=>b.classList.toggle('on',+b.dataset.r===r))}
+document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{ratio(+b.dataset.r);applyRatio()});
+$('editcrop').onclick=()=>setCropping(!cropping);$('donecrop').onclick=()=>setCropping(false);
+$('autocrop').onclick=()=>{ratio(0);autoCrop()};$('fullcrop').onclick=()=>{ratio(0);S.crop={x:0,y:0,w:1,h:1};vstat('Using the whole frame.')};
+
+/* ---------- preview ---------- */
+const fmt=t=>{t=Math.max(0,t||0);return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')};
+function inOut(){const d=video.duration||0,a=Math.min(Math.max(0,+$('tin').value||0),d);let b=parseFloat($('tout').value);if(!(b>a)||b>d)b=d;return[a,b]}
+function clock(){$('seek').value=video.duration?video.currentTime/video.duration*1000:0;$('time').textContent=fmt(video.currentTime)+' / '+fmt(video.duration)}
+function tick(){
+  if(!fastRender){if(hasVideo&&!video.paused){const[a,b]=inOut();if(!exporting&&(video.currentTime>=b-.03||video.currentTime<a-.3))video.currentTime=a;clock()}
+    drawScene(previewSrc());if(!S.size)$('tsz').value=L.z;if(cropping)drawCrop()}
+  requestAnimationFrame(tick)}
+function ensureAudio(){if(audio)return audio;
+  try{const ac=new (window.AudioContext||window.webkitAudioContext)(),src=ac.createMediaElementSource(video),gain=ac.createGain(),dest=ac.createMediaStreamDestination();
+    src.connect(gain);gain.connect(ac.destination);src.connect(dest);gain.gain.value=S.sound?1:0;audio={ac,gain,dest}}catch(e){audio={failed:true}}
+  return audio}
+
+/* ---------- inputs ---------- */
+function loadVideo(file){
+  if(!file||exporting)return;
+  if(!(file.type.startsWith('video')||/\.(mp4|mov|m4v|webm)$/i.test(file.name))){vstat('That file isn’t a video.');return}
+  if(video.src)URL.revokeObjectURL(video.src);
+  hasVideo=false;currentFile=file;job++;video.src=URL.createObjectURL(file);video.load();vstat('Opening the clip…');
+  video.onerror=()=>{hasVideo=false;$('export').disabled=$('editcrop').disabled=true;setCropping(false);vstat('This browser can’t play that video. Try an MP4 version.')};
+  video.onloadedmetadata=()=>{hasVideo=true;S.crop={x:0,y:0,w:1,h:1};ratio(0);setCropping(false);$('tin').value=0;$('tout').value='';$('tout').placeholder=video.duration.toFixed(1);video.currentTime=.01;clock();
+    cv.classList.remove('empty');$('vlabel').textContent='Change video';$('export').disabled=$('editcrop').disabled=false;$('result').hidden=true;status('Ready to export.');autoCrop()}}
+$('vfile').onchange=e=>{loadVideo(e.target.files[0]);e.target.value=''};
+['dragover','dragenter'].forEach(n=>document.addEventListener(n,e=>{e.preventDefault();$('stage').classList.add('over')}));
+['dragleave','drop'].forEach(n=>document.addEventListener(n,e=>{e.preventDefault();$('stage').classList.remove('over')}));
+document.addEventListener('drop',e=>loadVideo(e.dataTransfer?.files?.[0]));
+$('play').onclick=async()=>{if(!hasVideo||exporting)return;const a=ensureAudio();if(a.ac&&a.ac.state==='suspended')await a.ac.resume();
+  if(video.paused){const[s,b]=inOut();if(video.currentTime<s||video.currentTime>=b-.05)video.currentTime=s;await video.play().catch(()=>{})}else video.pause()};
+video.onplay=()=>$('play').textContent='Pause';video.onpause=()=>$('play').textContent='Play';
+$('seek').oninput=e=>{if(hasVideo&&!exporting){const t=e.target.value/1000*video.duration;video.currentTime=t;$('time').textContent=fmt(t)+' / '+fmt(video.duration)}};
+try{$('cap').value=sessionStorage.getItem('stakeCap')||''}catch(e){}
+$('cap').oninput=()=>{try{sessionStorage.setItem('stakeCap',$('cap').value)}catch(e){}};
+const setSize=z=>{S.size=z;$('tszO').textContent=z?z:'Auto';$('tauto').hidden=!z},setW=v=>{S.vw=v;$('vsz').value=v;$('vszO').textContent=v+'%'},setPos=v=>{S.pos=Math.round(cl(v,-400,400));$('pos').value=S.pos;$('posO').textContent=S.pos};
+$('tsz').oninput=e=>setSize(+e.target.value);$('tauto').onclick=()=>setSize(0);
+$('vsz').oninput=e=>setW(+e.target.value);$('pos').oninput=e=>setPos(+e.target.value);
+$('reset').onclick=()=>{setSize(0);setW(84);setPos(0)};
+$('setin').onclick=()=>{if(hasVideo){$('tin').value=video.currentTime.toFixed(1);if($('tout').value&&+$('tout').value<=+$('tin').value)$('tout').value=''}};
+$('setout').onclick=()=>{if(hasVideo)$('tout').value=video.currentTime.toFixed(1)};
+$('sound').onchange=e=>{S.sound=e.target.checked;if(audio&&audio.gain)audio.gain.gain.value=S.sound?1:0;else video.muted=!S.sound;if(S.sound)video.muted=false};
+let drag=null;
+cv.addEventListener('pointerdown',e=>{if(!hasVideo||exporting)return;drag={y:e.clientY,o:S.pos,k:H/cv.getBoundingClientRect().height};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(drag){const p=drag.o+(e.clientY-drag.y)*drag.k;setPos(Math.abs(p)<14?0:p)}});
+['pointerup','pointercancel'].forEach(n=>cv.addEventListener(n,()=>drag=null));
+cv.addEventListener('click',()=>{if(!hasVideo&&!exporting)$('vfile').click()});
+
+/* ---------- export ---------- */
+const bar=$('bar'),fill=bar.firstElementChild;
+class Fallback extends Error{}
+function demux(buf){
+  return new Promise((res,rej)=>{
+    const f=MP4Box.createFile();const samples={};let info=null;
+    f.onError=e=>rej(new Fallback('demux: '+e));
+    f.onReady=i=>{info=i;for(const t of i.tracks){samples[t.id]=[];f.setExtractionOptions(t.id,null,{nbSamples:1000})}f.start()};
+    f.onSamples=(id,u,s)=>{for(const x of s)samples[id].push(x)};
+    buf.fileStart=0;
+    try{f.appendBuffer(buf);f.flush()}catch(e){rej(new Fallback('demux: '+e.message));return}
+    if(!info)return rej(new Fallback('not an mp4/mov'));
+    res({f,info,samples});
+  });
+}
+function codecDescription(f,track){
+  const trak=f.getTrackById(track.id);
+  for(const en of trak.mdia.minf.stbl.stsd.entries){
+    const box=en.avcC||en.hvcC||en.vpcC||en.av1C;
+    if(box){const st=new DataStream(undefined,0,DataStream.BIG_ENDIAN);box.write(st);return new Uint8Array(st.buffer,8)}
+  }
+}
+function aacConfig(f,track){
+  const en=f.getTrackById(track.id).mdia.minf.stbl.stsd.entries[0];
+  const esd=en&&en.esds&&en.esds.esd;if(!esd)return null;
+  const dcd=(esd.descs||[]).find(d=>d.tag===4);const dsi=dcd&&(dcd.descs||[]).find(d=>d.tag===5);
+  return dsi&&dsi.data?new Uint8Array(dsi.data):null;
+}
+function trackRotation(t){
+  const m=t.matrix;if(!m)return 0;
+  const r=Math.round(Math.atan2(m[1],m[0])*180/Math.PI);return((r%360)+360)%360;
+}
+async function pickEncoder(fps){
+  for(const codec of['avc1.640033','avc1.64002a','avc1.4d0033','avc1.42e033','avc1.640028']){
+    const cfg={codec,width:W,height:H,bitrate:12e6,framerate:fps,avc:{format:'avc'}};
+    try{const r=await VideoEncoder.isConfigSupported(cfg);if(r.supported)return cfg}catch(e){}
+  }
+  throw new Fallback('no H.264 encoder');
+}
+
+async function exportFast(){
+  if(!window.VideoEncoder||!window.VideoDecoder||!window.MP4Box||!window.Mp4Muxer)throw new Fallback('no WebCodecs');
+  const[a,b]=inOut();const startUs=a*US,endUs=b*US;
+  const {f,info,samples}=await demux(await currentFile.arrayBuffer());
+  const vt=info.videoTracks[0];if(!vt)throw new Fallback('no video track');
+  const at=S.sound?info.audioTracks[0]:null;
+  let aac=null;
+  if(at){
+    if(!/^mp4a/.test(at.codec))throw new Fallback('audio not AAC');
+    const sr=at.audio.sample_rate,ch=at.audio.channel_count;
+    let cfg=aacConfig(f,at);
+    if(!cfg){ // QuickTime files can hide the AAC config; rebuild a standard AAC-LC one
+      const fi=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350].indexOf(sr);
+      if(fi<0)throw new Fallback('odd sample rate');
+      cfg=new Uint8Array([(2<<3)|(fi>>1),((fi&1)<<7)|(ch<<3)]);
+    }
+    const oti=(cfg[0]>>3)||2;
+    aac={cfg,sr,ch,codec:'mp4a.40.'+oti};
+  }
+  const dcfg={codec:vt.codec,codedWidth:vt.video.width,codedHeight:vt.video.height,description:codecDescription(f,vt)};
+  const ds=await VideoDecoder.isConfigSupported(dcfg).catch(()=>({supported:false}));
+  if(!ds.supported)throw new Fallback('decoder unsupported: '+vt.codec);
+  const vs=samples[vt.id];const tus=(v,ts)=>Math.round(v*US/ts);
+  const durS=vt.duration/vt.timescale||video.duration;
+  const fps=Math.min(60,Math.max(1,Math.round(vs.length/durS)||30));
+  const ecfg=await pickEncoder(fps);
+  const rot=trackRotation(vt);
+
+  const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),fastStart:'in-memory',firstTimestampBehavior:'cross-track-offset',
+    video:{codec:'avc',width:W,height:H,frameRate:fps},
+    audio:aac?{codec:'aac',numberOfChannels:aac.ch,sampleRate:aac.sr}:undefined});
+
+  // audio: copy AAC samples straight across (no re-encode)
+  if(aac){
+    let first=true;
+    for(const s of samples[at.id]){
+      const t=tus(s.cts,s.timescale);if(t<startUs||t>=endUs)continue;
+      muxer.addAudioChunkRaw(new Uint8Array(s.data),'key',t-startUs,tus(s.duration,s.timescale),
+        first?{decoderConfig:{codec:aac.codec,numberOfChannels:aac.ch,sampleRate:aac.sr,description:aac.cfg}}:undefined);
+      first=false;
+    }
+  }
+
+  let err=null,n=0;const total=Math.max(1,Math.round((endUs-startUs)/US*fps));const kf=fps*2;
+  const encoder=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>err=e});
+  encoder.configure(ecfg);
+  const decoder=new VideoDecoder({error:e=>err=e,output:frame=>{
+    const t=frame.timestamp;
+    if(t<startUs-1000||t>endUs){frame.close();return}
+    drawScene({img:frame,w:frame.displayWidth,h:frame.displayHeight,rot});frame.close();
+    const out=new VideoFrame(cv,{timestamp:Math.max(0,t-startUs),duration:Math.round(US/fps)});
+    encoder.encode(out,{keyFrame:n%kf===0});out.close();n++;
+    fill.style.width=Math.min(100,n/total*100)+'%';
+    if(n%10===0)status(`Rendering… ${Math.min(99,Math.round(n/total*100))}%`);
+  }});
+  decoder.configure(dcfg);
+
+  let i0=0;for(let i=0;i<vs.length;i++){if(vs[i].is_sync&&tus(vs[i].cts,vs[i].timescale)<=startUs)i0=i;if(tus(vs[i].dts,vs[i].timescale)>startUs)break}
+  for(let i=i0;i<vs.length;i++){
+    const s=vs[i];if(tus(s.dts,s.timescale)>endUs+500000)break;
+    while(decoder.decodeQueueSize>8||encoder.encodeQueueSize>8){if(err)throw err;await sleep(1)}
+    if(err)throw err;
+    decoder.decode(new EncodedVideoChunk({type:s.is_sync?'key':'delta',timestamp:tus(s.cts,s.timescale),duration:tus(s.duration,s.timescale),data:s.data}));
+  }
+  await decoder.flush();await encoder.flush();
+  if(err)throw err;
+  if(!n)throw new Fallback('no frames rendered');
+  decoder.close();encoder.close();
+  muxer.finalize();
+  return new Blob([muxer.target.buffer],{type:'video/mp4'});
+}
+
+function pickMime(){
+  const opts=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
+  return opts.find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
+}
+async function exportRealtime(){
+  if(!window.MediaRecorder||!cv.captureStream)throw new Error('This browser can’t export video. Try Chrome or Safari on desktop.');
+  status('This clip can’t be fast-rendered, recording in real time instead… keep this tab open.');
+  const a=ensureAudio();if(a.ac&&a.ac.state==='suspended')await a.ac.resume();
+  const[s,b]=inOut();
+  video.pause();video.loop=false;video.currentTime=s;
+  await new Promise(r=>video.addEventListener('seeked',r,{once:true}));
+  const stream=cv.captureStream(30);
+  if(a.dest&&S.sound)a.dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+  const mime=pickMime();
+  const rec=new MediaRecorder(stream,{mimeType:mime||undefined,videoBitsPerSecond:16e6,audioBitsPerSecond:192e3});
+  const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  const done=new Promise(r=>rec.onstop=r);
+  rec.start(250);await video.play().catch(()=>{});
+  await new Promise(res=>{const chk=()=>{fill.style.width=Math.min(100,(video.currentTime-s)/(b-s)*100)+'%';
+    if(video.currentTime>=b-0.02||video.ended){res();return}requestAnimationFrame(chk)};chk()});
+  video.pause();rec.stop();await done;stream.getVideoTracks().forEach(t=>t.stop());video.loop=true;
+  return new Blob(chunks,{type:mime||'video/webm'});
+}
+
+
+
+function lock(on){document.querySelectorAll('.panel input,.panel textarea,.panel button,.stage button,.transport input').forEach(x=>{if(x.id!=='save')x.disabled=on})}
+async function save(){
+  if(!lastBlob)return;const base=($('cap').value||'video').normalize('NFKD').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-').slice(0,50)||'video',name='Stake-'+base+'.'+lastExt,alt='Press Save again, or right-click the video and choose “Save video as”.';
+  if(!downloads){const a=document.createElement('a');a.href=URL.createObjectURL(lastBlob);a.download=name;document.body.append(a);a.click();a.remove();return status('Saved to your downloads: '+name)}
+  try{await downloads.save({filename:name,data:lastBlob});status('Saved '+name)}catch(e){status(e&&e.code==='declined'?'Not saved. Press Save again when you want it.':alt)}}
+$('export').onclick=async()=>{
+  if(!hasVideo||exporting)return;
+  setCropping(false);exporting=true;lock(true);$('export').textContent='Exporting…';$('result').hidden=true;bar.hidden=false;fill.style.width='0';video.pause();let ok=false;
+  try{await document.fonts.ready;
+    try{fastRender=true;status('Rendering…');lastBlob=await exportFast()}
+    catch(e){fastRender=false;if(!(e instanceof Fallback)&&!/codec|support|decode|encode/i.test(String(e)))throw e;console.info('fallback:',e.message);lastBlob=await exportRealtime()}
+    lastExt=lastBlob.type.includes('mp4')?'mp4':'webm';$('out').src=URL.createObjectURL(lastBlob);$('result').hidden=false;ok=true;
+    status(`Done, ${(lastBlob.size/1048576).toFixed(1)} MB.`+(lastExt==='webm'?' This browser only makes WebM. Use Chrome for MP4.':''));
+  }catch(e){status('Export failed: '+(e.message||e))}
+  finally{fastRender=false;exporting=false;lock(false);$('export').textContent='Export video';bar.hidden=true}
+  if(ok)save()};
+$('save').onclick=save;
+requestAnimationFrame(tick);
+if(window.claude&&claude.use)claude.use('downloads').then(d=>{downloads=d}).catch(()=>{});
+}
+</script>
+</body>
+</html>
